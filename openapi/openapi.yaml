@@ -1,0 +1,670 @@
+openapi: 3.1.0
+info:
+  title: PiEmbed API
+  description: Vector embedding and semantic cue matching microservice for the Raspberry Pi production ecosystem
+  version: 0.1.0
+  license:
+    name: MIT
+
+servers:
+  - url: http://localhost:3300
+    description: Local development server
+
+tags:
+  - name: Health
+    description: Service health checks
+  - name: Embeddings
+    description: Text-to-vector embedding operations
+  - name: Similarity
+    description: Semantic similarity and matching
+  - name: Cues
+    description: Cue storage and preflight
+  - name: Models
+    description: Embedding model management
+
+paths:
+  /health:
+    get:
+      tags:
+        - Health
+      summary: Health check
+      description: Check service health and model status
+      operationId: getHealth
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+                  service:
+                    type: string
+                    example: piembed
+                  version:
+                    type: string
+                  timestamp:
+                    type: string
+                    format: date-time
+                  activeProvider:
+                    type: string
+                    enum: [ollama, inprocess]
+                  activeModel:
+                    type: string
+                  activeDimensions:
+                    type: integer
+                  ollamaHealthy:
+                    type: boolean
+                  inprocessLoaded:
+                    type: boolean
+                  registeredCues:
+                    type: integer
+                  cacheSize:
+                    type: integer
+
+  /api/v1/health:
+    get:
+      tags:
+        - Health
+      summary: Health check (API endpoint)
+      description: Check service health and model status
+      operationId: getHealthApi
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                  service:
+                    type: string
+                  version:
+                    type: string
+                  timestamp:
+                    type: string
+                    format: date-time
+                  activeProvider:
+                    type: string
+                  activeModel:
+                    type: string
+                  activeDimensions:
+                    type: integer
+
+  /api/v1/embed:
+    post:
+      tags:
+        - Embeddings
+      summary: Generate embeddings
+      description: Convert text(s) to vector embeddings using the active provider
+      operationId: embedTexts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                texts:
+                  oneOf:
+                    - type: string
+                    - type: array
+                      items:
+                        type: string
+                  description: Single text string or array of text strings
+                input:
+                  oneOf:
+                    - type: string
+                    - type: array
+                      items:
+                        type: string
+                  description: Alternative to texts (OpenAI-compatible)
+                model:
+                  type: string
+                  description: Embedding model name (optional, uses active if omitted)
+
+      responses:
+        '200':
+          description: Embeddings generated successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  provider:
+                    type: string
+                    enum: [ollama, inprocess]
+                  model:
+                    type: string
+                  dimensions:
+                    type: integer
+                  vectors:
+                    type: array
+                    items:
+                      type: array
+                      items:
+                        type: number
+                  durationMs:
+                    type: integer
+
+        '400':
+          description: Bad request - missing or invalid texts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  message:
+                    type: string
+
+  /api/v1/compare:
+    post:
+      tags:
+        - Similarity
+      summary: Compare semantic similarity
+      description: Compare a query text against candidate texts using cosine similarity
+      operationId: compareTexts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - query
+                - candidates
+              properties:
+                query:
+                  type: string
+                  description: Query text
+                candidates:
+                  type: array
+                  items:
+                    type: string
+                  description: Array of candidate texts to compare against
+                model:
+                  type: string
+                  description: Embedding model name (optional)
+                threshold:
+                  type: number
+                  default: 0.7
+                  description: Minimum similarity score to consider a match (0-1)
+
+      responses:
+        '200':
+          description: Comparison results
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  matched:
+                    type: boolean
+                    description: True if best match exceeds threshold
+                  bestMatch:
+                    type: object
+                    nullable: true
+                    properties:
+                      index:
+                        type: integer
+                      text:
+                        type: string
+                      score:
+                        type: number
+                      matched:
+                        type: boolean
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        index:
+                          type: integer
+                        text:
+                          type: string
+                        score:
+                          type: number
+                        matched:
+                          type: boolean
+                  provider:
+                    type: string
+                  model:
+                    type: string
+                  dimensions:
+                    type: integer
+                  latencyMs:
+                    type: integer
+
+        '400':
+          description: Bad request - missing or invalid parameters
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  message:
+                    type: string
+
+  /api/v1/cues/preflight:
+    post:
+      tags:
+        - Cues
+      summary: Register cues for a rundown
+      description: Pre-embed and store cues for later matching
+      operationId: preflightCues
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                rundownId:
+                  type: string
+                  description: Rundown identifier (default: "default")
+                cues:
+                  type: array
+                  items:
+                    type: object
+                    required:
+                      - id
+                      - phrase
+                    properties:
+                      id:
+                        type: string
+                        description: Unique cue identifier
+                      phrase:
+                        type: string
+                        description: Cue text to embed
+
+      responses:
+        '200':
+          description: Cues registered successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                  rundownId:
+                    type: string
+                  provider:
+                    type: string
+                  model:
+                    type: string
+                  dimensions:
+                    type: integer
+                  registered:
+                    type: integer
+                  durationMs:
+                    type: integer
+
+  /api/v1/cues/match:
+    post:
+      tags:
+        - Cues
+      summary: Match text against stored cues
+      description: Match incoming text against previously registered cues
+      operationId: matchCues
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - text
+              properties:
+                text:
+                  type: string
+                  description: Text to match
+                cueIds:
+                  type: array
+                  items:
+                    type: string
+                  description: Specific cue IDs to match against (optional, uses all if omitted)
+                threshold:
+                  type: number
+                  default: 0.7
+                  description: Minimum similarity score (0-1)
+
+      responses:
+        '200':
+          description: Match results
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  matched:
+                    type: boolean
+                  bestMatch:
+                    type: object
+                    nullable: true
+                    properties:
+                      id:
+                        type: string
+                      phrase:
+                        type: string
+                      score:
+                        type: number
+                      threshold:
+                        type: number
+                      matched:
+                        type: boolean
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        phrase:
+                          type: string
+                        score:
+                          type: number
+                        matched:
+                          type: boolean
+                  provider:
+                    type: string
+                  model:
+                    type: string
+                  dimensions:
+                    type: integer
+                  latencyMs:
+                    type: integer
+
+        '400':
+          description: Bad request - missing text
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  message:
+                    type: string
+
+  /api/v1/cues:
+    get:
+      tags:
+        - Cues
+      summary: List all cues
+      description: Retrieve all registered cues across all rundowns
+      operationId: listCues
+      responses:
+        '200':
+          description: Cues list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total:
+                    type: integer
+                  rundowns:
+                    type: array
+                    items:
+                      type: string
+                  cues:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        rundownId:
+                          type: string
+                        phrase:
+                          type: string
+                        model:
+                          type: string
+                        provider:
+                          type: string
+                        dimensions:
+                          type: integer
+                        updatedAt:
+                          type: string
+                          format: date-time
+
+  /api/v1/cues/preflight/{rundownId}:
+    delete:
+      tags:
+        - Cues
+      summary: Delete rundown cues
+      description: Remove all cues from a specific rundown
+      operationId: deleteRundownCues
+      parameters:
+        - name: rundownId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Rundown identifier
+
+      responses:
+        '200':
+          description: Cues deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                  rundownId:
+                    type: string
+                  removed:
+                    type: integer
+
+  /api/v1/models:
+    get:
+      tags:
+        - Models
+      summary: Get model status
+      description: Check active and available embedding models
+      operationId: getModels
+      responses:
+        '200':
+          description: Model status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  activeProvider:
+                    type: string
+                  activeModel:
+                    type: string
+                  activeDimensions:
+                    type: integer
+                  ollama:
+                    type: object
+                    properties:
+                      healthy:
+                        type: boolean
+                      loaded:
+                        type: string
+                        nullable: true
+                      dimensions:
+                        type: integer
+                        nullable: true
+                  inprocess:
+                    type: object
+                    properties:
+                      loaded:
+                        type: boolean
+                      model:
+                        type: string
+                        nullable: true
+                      dimensions:
+                        type: integer
+                        nullable: true
+                      quantized:
+                        type: boolean
+
+  /api/v1/models/load:
+    post:
+      tags:
+        - Models
+      summary: Load embedding model
+      description: Load a specific embedding model from Ollama or Hugging Face
+      operationId: loadModel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - model
+              properties:
+                model:
+                  type: string
+                  description: Model name (e.g., "nomic-embed-text" for Ollama or "Supabase/gte-small" for Hugging Face)
+                source:
+                  type: string
+                  enum: [ollama, huggingface, inprocess]
+                  description: Model source (auto-detected if omitted)
+                quantized:
+                  type: boolean
+                  description: Use quantized version for Hugging Face models
+                activate:
+                  type: boolean
+                  default: true
+                  description: Set as active provider after loading
+
+      responses:
+        '200':
+          description: Model loaded successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                  source:
+                    type: string
+                  model:
+                    type: string
+                  dimensions:
+                    type: integer
+                  quantized:
+                    type: boolean
+                    nullable: true
+                  activeProvider:
+                    type: string
+
+        '400':
+          description: Bad request - missing model name
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  message:
+                    type: string
+
+        '502':
+          description: Failed to load model
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  source:
+                    type: string
+                  model:
+                    type: string
+                  message:
+                    type: string
+
+  /api/v1/models/download:
+    post:
+      tags:
+        - Models
+      summary: Download model
+      description: Download and cache an embedding model from Hugging Face
+      operationId: downloadModel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - model
+              properties:
+                model:
+                  type: string
+                  description: Hugging Face model name (e.g., "Supabase/gte-small")
+                quantized:
+                  type: boolean
+                  description: Download quantized version if available
+
+      responses:
+        '200':
+          description: Model downloaded successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                  source:
+                    type: string
+                  model:
+                    type: string
+                  dimensions:
+                    type: integer
+                  quantized:
+                    type: boolean
+                  cached:
+                    type: boolean
+                  cacheDir:
+                    type: string
+
+        '400':
+          description: Bad request - missing model name
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  message:
+                    type: string
+
+        '502':
+          description: Failed to download model
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+                  source:
+                    type: string
+                  model:
+                    type: string
+                  message:
+                    type: string
