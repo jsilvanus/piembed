@@ -43,3 +43,11 @@ By default, `piembed` queries an adjacent **Ollama** server (`POST /api/embed`) 
 ## License
 
 ISC
+
+## Access levels
+
+Shared contract: piecosystem `docs/access-levels.md`. Five levels: view, content-creation, operate, setup, admin.
+
+- `PIEMBED_KEY_<LEVEL>` holds one key per level. `PIEMBED_ACCESS_ENFORCE`: `off` (default, unchanged), `log`, `on`.
+- Embed, compare, cue match and preflight are compute only and sit at operate. Loading or downloading models, and clearing preflight results, are setup.
+- `/health` and `/api/v1/health` stay open.
