@@ -1,7 +1,11 @@
 import path from "node:path";
 import os from "node:os";
 
+import { readAccessConfig, type AccessConfig } from "./access.js";
+
 export interface PiEmbedConfig {
+  /** Access levels (docs/access-levels). */
+  access?: AccessConfig | undefined;
   port: number;
   host: string;
   ollamaUrl: string;
@@ -47,6 +51,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): PiEmbedConfig 
   const lruMaxEntries = Number.parseInt(env.PIEMBED_LRU_MAX_ENTRIES ?? "2000", 10);
 
   return {
+    access: readAccessConfig(env, "PIEMBED"),
     port: Number.isFinite(port) ? port : 3300,
     host,
     ollamaUrl,
